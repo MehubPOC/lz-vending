@@ -1,0 +1,4 @@
+# Request files need the platform team; so do pipelines and stacks.
+/requests/ @<org>/platform-team
+/.github/ @<org>/platform-team
+/stacks/ @<org>/platform-team

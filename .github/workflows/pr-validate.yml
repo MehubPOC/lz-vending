@@ -1,0 +1,74 @@
+# Learning mode (Part B): anyone may propose a request file; the platform team approves the PR.
+# Part E replaces this with portal mode, where only the portal's branches may change requests.
+name: pr-validate
+on:
+  pull_request:
+    paths: ["requests/**", "stacks/**"]
+permissions:
+  id-token: write        # lets the job ask GitHub for an OIDC token to sign in to Azure
+  contents: read
+  pull-requests: write   # to post the plan as a PR comment
+env:
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_PLAN }}   # read-only identity, trusted for pull requests
+  TF_VAR_platform: ${{ vars.LZ_PLATFORM }}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - id: req
+        name: Find the one request file in this PR
+        run: |
+          changed=$(git diff --name-status "origin/${{ github.base_ref }}...HEAD" -- 'requests/*.tfvars.json')
+          if [ -z "$changed" ]; then echo "No request files changed (a platform change)"; echo "file=" >> "$GITHUB_OUTPUT"; exit 0; fi
+          [ "$(echo "$changed" | wc -l)" -eq 1 ] || { echo "::error::Exactly one request file per PR"; exit 1; }
+          status=$(echo "$changed" | cut -f1); file=$(echo "$changed" | cut -f2)
+          stem=$(basename "$file" .tfvars.json)
+          case "$stem" in azure-*) ;; *) echo "::error::$file: request files here start with azure-"; exit 1 ;; esac
+          if [ "$status" != D ]; then
+            # The file name picks the state file, so it must match the name inside, or one request
+            # could overwrite another spoke's state.
+            [ "$(jq -r .name "$file")" = "$stem" ] || { echo "::error::$file: \"name\" must be $stem"; exit 1; }
+          fi
+          { echo "file=$file"; echo "key=$stem.tfstate"; echo "deleted=$([ "$status" = D ] && echo true || echo false)"; } >> "$GITHUB_OUTPUT"
+      - if: steps.req.outputs.file != '' && steps.req.outputs.deleted == 'true'
+        name: Recover the deleted request so the plan can show what would be destroyed
+        run: git show "origin/${{ github.base_ref }}:${{ steps.req.outputs.file }}" > /tmp/request.json
+      - if: steps.req.outputs.file != '' && steps.req.outputs.deleted == 'false'
+        run: cp "${{ steps.req.outputs.file }}" /tmp/request.json
+      - if: steps.req.outputs.file != '' && steps.req.outputs.deleted == 'false'
+        name: Checkov (static IaC scan)
+        run: |
+          pip install --quiet checkov
+          checkov -d stacks/azure --download-external-modules true --var-file /tmp/request.json --compact --quiet
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: { terraform_wrapper: false }
+      - if: steps.req.outputs.file != ''
+        name: Plan
+        working-directory: stacks/azure
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ vars.TF_STATE_RG }}" \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_ACCOUNT }}" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=${{ steps.req.outputs.key }}" \
+            -backend-config="use_oidc=true" -backend-config="use_azuread_auth=true"
+          terraform plan -input=false -no-color -lock-timeout=2m -var-file=/tmp/request.json \
+            ${{ steps.req.outputs.deleted == 'true' && '-destroy' || '' }} -out=plan.out > plan.txt
+          terraform show -json plan.out > plan.json
+      - if: steps.req.outputs.file != '' && hashFiles('policy/*.rego') != ''
+        name: Policy (Conftest, Part D)
+        run: |
+          curl -sSfL https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz | tar xz conftest
+          ./conftest test stacks/azure/plan.json --policy policy --data policy/data.json --namespace lz.terraform --output github
+      - if: steps.req.outputs.file != ''
+        name: Post the plan on the PR
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          { echo "### Plan for \`${{ steps.req.outputs.file }}\`"; echo '```'
+            tail -c 60000 stacks/azure/plan.txt; echo '```'; } > body.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file body.md
