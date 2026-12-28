@@ -44,7 +44,7 @@ variable "platform" {
 }
 
 module "spoke" {
-  source = "git::https://github.com/<org>/lz-platform-modules.git//modules/azure-spoke?ref=<commit-sha-of-v1.0.0>" # v1.0.0: pin the commit (git rev-parse v1.0.0), not the movable tag
+  source = "git::https://github.com/<org>/lz-platform-modules.git//modules/azure-spoke?ref=408a06b1a955edb29c57bad008e939ff29897356" # v1.0.0: pin the commit (git rev-parse v1.0.0), not the movable tag
 
   request        = var.request
   name           = var.name
