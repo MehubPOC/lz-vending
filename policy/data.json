@@ -1,0 +1,6 @@
+{
+  "lz": {
+    "required_tags": ["managed_by", "app", "environment", "cost_centre", "owner", "request"],
+    "privileged_roles": ["Owner", "User Access Administrator", "Role Based Access Control Administrator"]
+  }
+}
