@@ -3,7 +3,7 @@
 name: pr-validate
 on:
   pull_request:
-    paths: ["requests/**", "stacks/**"]
+    paths: ["requests/**", "stacks/**", "policy/**"]
 permissions:
   id-token: write        # lets the job ask GitHub for an OIDC token to sign in to Azure
   contents: read
