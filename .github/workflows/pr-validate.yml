@@ -3,7 +3,7 @@
 name: pr-validate
 on:
   pull_request:
-    paths: ["requests/**", "stacks/**", "policy/**"]
+    paths: ["requests/**", "stacks/**", "policy/**", ".github/**"]
 permissions:
   id-token: write        # lets the job ask GitHub for an OIDC token to sign in to Azure
   contents: read
@@ -35,6 +35,11 @@ jobs:
             [ "$(jq -r .name "$file")" = "$stem" ] || { echo "::error::$file: \"name\" must be $stem"; exit 1; }
           fi
           { echo "file=$file"; echo "key=$stem.tfstate"; echo "deleted=$([ "$status" = D ] && echo true || echo false)"; } >> "$GITHUB_OUTPUT"
+      - if: hashFiles('policy/*.rego') != ''
+        name: Policy unit tests (conftest verify)
+        run: |
+          curl -sSfL https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz | tar xz conftest
+          ./conftest verify --policy policy --data policy/data.json
       - if: steps.req.outputs.file != '' && steps.req.outputs.deleted == 'true'
         name: Recover the deleted request so the plan can show what would be destroyed
         run: git show "origin/${{ github.base_ref }}:${{ steps.req.outputs.file }}" > /tmp/request.json
