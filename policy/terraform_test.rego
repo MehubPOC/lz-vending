@@ -71,3 +71,13 @@ test_deletes_are_ignored if {
 	gone := {"address": "azurerm_public_ip.old", "type": "azurerm_public_ip", "mode": "managed", "change": {"actions": ["delete"], "after": null}}
 	count(terraform.deny) == 0 with input as plan([gone])
 }
+
+test_region_outside_allowed_list if {
+	bad := {"tags": tags, "location": "westus"}
+	terraform.deny["LZ-LOC-01 azurerm_resource_group.x: region \"westus\" is not allowed"] with input as plan([rc("azurerm_resource_group", bad)])
+}
+
+test_allowed_region_passes if {
+	ok := {"tags": tags, "location": "Australia East"}
+	count(terraform.deny) == 0 with input as plan([rc("azurerm_resource_group", ok)])
+}
