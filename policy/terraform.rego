@@ -104,3 +104,11 @@ deny contains sprintf("LZ-SUP-01 %s: image %s is not pinned by digest", [rc.addr
 	image := object.get(c, "image", "")
 	not contains(image, "@sha256:")
 }
+
+# LZ-LOC-01: resources only in approved regions (data residency)
+deny contains sprintf("LZ-LOC-01 %s: region %q is not allowed", [rc.address, loc]) if {
+	some rc in changes
+	loc := replace(lower(object.get(after(rc), "location", "")), " ", "")
+	loc != ""
+	not loc in data.lz.allowed_regions
+}
