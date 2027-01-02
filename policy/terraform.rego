@@ -112,3 +112,11 @@ deny contains sprintf("LZ-LOC-01 %s: region %q is not allowed", [rc.address, loc
 	loc != ""
 	not loc in data.lz.allowed_regions
 }
+
+# LZ-TAG-02: the environment tag must be one of the approved values
+deny contains sprintf("LZ-TAG-02 %s: environment tag %q is not allowed", [rc.address, env]) if {
+	some rc in changes
+	env := object.get(object.get(after(rc), "tags", {}), "environment", "")
+	env != ""
+	not env in data.lz.allowed_environments
+}

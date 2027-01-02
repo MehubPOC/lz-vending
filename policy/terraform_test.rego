@@ -81,3 +81,13 @@ test_allowed_region_passes if {
 	ok := {"tags": tags, "location": "Australia East"}
 	count(terraform.deny) == 0 with input as plan([rc("azurerm_resource_group", ok)])
 }
+
+test_environment_not_allowed if {
+	bad := {"tags": object.union(tags, {"environment": "sandbox"})}
+	terraform.deny["LZ-TAG-02 azurerm_resource_group.x: environment tag \"sandbox\" is not allowed"] with input as plan([rc("azurerm_resource_group", bad)])
+}
+
+test_environment_allowed if {
+	ok := {"tags": tags}
+	count(terraform.deny) == 0 with input as plan([rc("azurerm_resource_group", ok)])
+}
